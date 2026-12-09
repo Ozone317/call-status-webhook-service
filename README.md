@@ -3,15 +3,27 @@
 FastAPI + PostgreSQL service that ingests call-status webhooks which may arrive
 **duplicated** and **out of order**, and reports the correct current state of any call.
 
-## Run
+## Quick start (one command)
 
 ```bash
-docker compose up -d db                    # Postgres on localhost:5455
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --port 8000 # schema is applied at startup
-.venv/bin/pytest                           # tests run against the same DB
+docker compose up --build
 ```
-Or `docker compose up --build` to run both. `DATABASE_URL` overrides the connection string.
+
+This starts PostgreSQL and the API together; the schema is created automatically on startup.
+The API is then at http://localhost:8000 (interactive docs at `/docs`). Postgres is exposed on host port 5455.
+
+## Running tests / local development
+
+Tests run against a real Postgres, so start the database first (the command above also works):
+
+```bash
+docker compose up -d db
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pytest            # 37 tests
+.venv/bin/uvicorn app.main:app --port 8000   # optional: run the API outside Docker
+```
+`DATABASE_URL` overrides the connection string (default `postgresql://calls:calls@localhost:5455/calls`).
+Note: the tests truncate the `events` and `calls` tables.
 
 ## API
 
@@ -46,6 +58,10 @@ the `calls` row is derived with a monotonic rule.
   for the same call. No read-modify-write window.
 - Reads use a REPEATABLE READ snapshot so state and history are consistent.
 
-## Not included (deliberately)
-Webhook signature verification (HMAC), migrations tooling (single `schema.sql`), and
-handling of a re-used `event_id` with a different payload (treated as a duplicate).
+## Known gaps
+- No webhook authentication / signature (HMAC) verification.
+- No migration tooling; the schema is a single idempotent `schema.sql` applied at startup.
+- A reused `event_id` with a *different* payload is treated as a duplicate and ignored (the first write wins).
+- `GET /calls/{id}` returns the full event history with no pagination.
+- A `completed` vs `failed` conflict is resolved by earliest timestamp and flagged; a different policy may be wanted in production.
+- Tests require a running Postgres (no in-memory fallback).
